@@ -2,7 +2,7 @@
 scripts/norm.py
 
 Downloads BanglaNMT and normalizes the Bangla side with the csebuetnlp normalizer.
-Output: BanglaNMT_normalized/  (English side is left unchanged)
+Output: artifacts/BanglaNMT_normalized/  (English side is left unchanged)
 
 Usage:
     python scripts/norm.py
@@ -13,7 +13,7 @@ from datasets import load_dataset
 from normalizer import normalize
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "BanglaNMT_normalized"
+OUT = ROOT / "artifacts" / "BanglaNMT_normalized"
 
 
 def normalize_bn(batch):

@@ -13,9 +13,10 @@ import numpy as np
 from datasets import load_from_disk
 
 ROOT = Path(__file__).resolve().parents[1]
-SRC = ROOT / "BanglaNMT_normalized"
-OUT = ROOT / "BanglaNMT_final"
-LABSE_CACHE = ROOT / "train_labse_cosines.npy"
+ARTIFACTS = ROOT / "artifacts"
+SRC = ARTIFACTS / "BanglaNMT_normalized"
+OUT = ARTIFACTS / "BanglaNMT_final"
+LABSE_CACHE = ARTIFACTS / "train_labse_cosines.npy"
 
 # Filtering decisions
 MIN_WORDS = 5                      # a pair is "long" if both sides have >= 5 words
