@@ -1,23 +1,38 @@
-# data
+# Data and large artifacts
+artifacts/
 BanglaNMT_*/
+tokenizer/train_text.txt
 *.npy
 *.npz
-tokenizer/train_text.txt
 
-# review ও scratch file
+# Keep small files that document decisions (e.g. the LaBSE threshold sample)
+!results/*.npy
+!results/*.npz
+
+# Notebooks and manual review files
+notebooks/*.ipynb
 notebooks/reviews/
+notebooks/BanglaNMT_ratio_filtered/
+.ipynb_checkpoints/
 
-# training artifact (requires later)
+# Training outputs
 checkpoints/
 runs/
 wandb/
 *.pt
+*.pth
 
-# others
+# Python
 __pycache__/
-.ipynb_checkpoints/
-.vscode/
-notebooks/reviews/
-notebooks/main.ipynb
+*.pyc
+.pytest_cache/
 
+# Environments and editor
 .venv/
+venv/
+.env
+.vscode/
+
+# Unrelated local tools
+vjudge-helper*/
+vjudge-helper*.zip
