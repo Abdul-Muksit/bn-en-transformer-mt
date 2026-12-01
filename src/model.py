@@ -4,7 +4,7 @@ import math
 import torch
 import torch.nn as nn
 
-
+from src.attention import MultiHeadAttention
 class FeedForward(nn.Module):
     def __init__(self, d_model, d_ff, dropout=0.1):
         super().__init__()
@@ -35,3 +35,22 @@ class PositionalEncoding(nn.Module):
         # x: (B, L, d_model); add the first L rows of the table
         L = x.size(1)
         return x + self.pe[:L]
+class EncoderLayer(nn.Module):
+    def __init__(self,d_model,n_heads,d_ff,dropout):
+        super().__init__()
+        self.d_model=d_model
+        self.n_heads=n_heads
+        self.d_ff=d_ff
+        self.attn=MultiHeadAttention(self.d_model,self.n_heads,dropout)
+        self.ffn=FeedForward(self.d_model,self.d_ff,dropout)
+        self.dropout=nn.Dropout(dropout)
+        self.ln1=nn.LayerNorm(self.d_model)
+        self.ln2=nn.LayerNorm(self.d_model)
+    def forward(self,x,src_mask):
+        h=self.ln1(x)
+        x=x+self.dropout(self.attn(h,h,src_mask))
+
+        x=x+self.dropout(self.ffn(self.ln2(x)))
+        return x
+
+

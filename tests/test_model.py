@@ -3,7 +3,7 @@ import math
 import torch
 
 from src.model import FeedForward, PositionalEncoding
-
+from src.model import EncoderLayer, FeedForward, PositionalEncoding
 
 def test_feedforward_keeps_shape():
     ffn = FeedForward(d_model=512, d_ff=2048, dropout=0.0)
@@ -36,3 +36,26 @@ def test_positional_encoding_adds_first_L_rows():
     assert out.shape == (2, 5, 8)
     assert torch.allclose(out[0], pe.pe[:5])
     assert torch.allclose(out[1], pe.pe[:5])
+def test_encoder_layer_keeps_shape():
+    layer = EncoderLayer(d_model=64, n_heads=4, d_ff=128, dropout=0.0)
+    x = torch.randn(2, 5, 64)
+    src_mask = torch.ones(2, 1, 1, 5, dtype=torch.bool)  # no padding: every key may be attended to
+    assert layer(x, src_mask).shape == (2, 5, 64)
+
+
+def test_encoder_layer_ignores_padding():
+    torch.manual_seed(0)
+    layer = EncoderLayer(d_model=64, n_heads=4, d_ff=128, dropout=0.1)
+    layer.eval()  # turn dropout off so both runs are deterministic
+
+    x_short = torch.randn(1, 5, 64)
+    mask_short = torch.ones(1, 1, 1, 5, dtype=torch.bool)
+
+    # same 5 tokens followed by 2 random "padding" vectors that the mask hides
+    x_long = torch.cat([x_short, torch.randn(1, 2, 64)], dim=1)
+    mask_long = torch.tensor([True] * 5 + [False] * 2).view(1, 1, 1, 7)
+
+    out_short = layer(x_short, mask_short)
+    out_long = layer(x_long, mask_long)
+
+    assert torch.allclose(out_long[:, :5], out_short, atol=1e-5)
