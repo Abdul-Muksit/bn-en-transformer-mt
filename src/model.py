@@ -72,3 +72,14 @@ class DecoderLayer(nn.Module):
         return x
 
 
+import torch
+from src.dataset import PAD
+def make_src_mask(src):
+    src_mask=(src!=PAD)[:,None,None,:]
+    return src_mask
+def make_tgt_mask(tgt_in):
+    tgt_padding=(tgt_in!=PAD)[:,None,None,:]
+    L=tgt_in.size(1)
+    causal_mask=torch.tril(torch.ones(L,L,dtype=torch.bool,device=tgt_in.device)).view(1,1,L,L)
+    tgt_mask=causal_mask & tgt_padding
+    return tgt_mask

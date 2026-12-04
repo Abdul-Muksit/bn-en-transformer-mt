@@ -1,10 +1,8 @@
 import math
 
 import torch
-
-from src.model import FeedForward, PositionalEncoding
-from src.model import EncoderLayer, FeedForward, PositionalEncoding
-from src.model import FeedForward, PositionalEncoding, EncoderLayer, DecoderLayer
+from src.dataset import BOS, PAD
+from src.model import FeedForward, PositionalEncoding, EncoderLayer, DecoderLayer, make_src_mask, make_tgt_mask
 def test_feedforward_keeps_shape():
     ffn = FeedForward(d_model=512, d_ff=2048, dropout=0.0)
     x = torch.randn(2, 5, 512)
@@ -88,3 +86,33 @@ def test_decoder_layer_is_causal():
     out2=layer(x2,memory,src_mask,tgt_mask)
     assert torch.allclose(out1[:,:3],out2[:,:3],atol=1e-5)
     assert not torch.allclose(out1[:,3:],out2[:,3:],atol=1e-5)
+def test_src_mask_marks_padding():
+    src = torch.tensor([[5, 8, 3, PAD, PAD],
+                        [7, 2, 9, 4, 3]])
+    mask = make_src_mask(src)
+    assert mask.shape == (2, 1, 1, 5)
+    assert mask.dtype == torch.bool
+    expected = torch.tensor([[True, True, True, False, False],
+                             [True, True, True, True, True]])
+    assert torch.equal(mask[:, 0, 0], expected)
+
+
+def test_tgt_mask_combines_causal_and_padding():
+    tgt_in = torch.tensor([[BOS, 5, 6, PAD]])
+    mask = make_tgt_mask(tgt_in)
+    assert mask.shape == (1, 1, 4, 4)
+    assert mask.dtype == torch.bool
+    expected = torch.tensor([[True, False, False, False],   # BOS sees only itself
+                             [True, True,  False, False],
+                             [True, True,  True,  False],
+                             [True, True,  True,  False]])  # PAD query sees 0..2, never the PAD key
+    assert torch.equal(mask[0, 0], expected)
+
+
+def test_tgt_mask_has_no_empty_rows():
+    # an all-False row gives softmax over only -inf -> NaN
+    tgt_in = torch.tensor([[BOS, 5, 6, 7, 8],
+                           [BOS, 9, PAD, PAD, PAD]])
+    mask = make_tgt_mask(tgt_in)
+    assert mask.shape == (2, 1, 5, 5)
+    assert mask.any(dim=-1).all()
