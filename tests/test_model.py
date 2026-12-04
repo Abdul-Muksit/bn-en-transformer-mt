@@ -4,7 +4,7 @@ import torch
 
 from src.model import FeedForward, PositionalEncoding
 from src.model import EncoderLayer, FeedForward, PositionalEncoding
-
+from src.model import FeedForward, PositionalEncoding, EncoderLayer, DecoderLayer
 def test_feedforward_keeps_shape():
     ffn = FeedForward(d_model=512, d_ff=2048, dropout=0.0)
     x = torch.randn(2, 5, 512)
@@ -59,3 +59,32 @@ def test_encoder_layer_ignores_padding():
     out_long = layer(x_long, mask_long)
 
     assert torch.allclose(out_long[:, :5], out_short, atol=1e-5)
+def test_decoder_layer_keeps_shape():
+    layer = DecoderLayer(d_model=64, n_heads=4, d_ff=128, dropout=0.0)
+    x = torch.randn(2, 5, 64)        # target side: B=2, L_tgt=5
+    memory = torch.randn(2, 7, 64)   # encoder output: B=2, L_src=7
+    src_mask = torch.ones(2, 1, 1, 7, dtype=torch.bool)                          # no source padding
+    tgt_mask = torch.tril(torch.ones(5, 5, dtype=torch.bool)).view(1, 1, 5, 5)   # causal only
+    assert layer(x, memory, src_mask, tgt_mask).shape == (2, 5, 64)
+def test_decoder_layer_is_causal():
+    torch.manual_seed(0)
+
+    # 1. Create one DecoderLayer
+    layer = DecoderLayer(
+        d_model=64,
+        n_heads=4,
+        d_ff=128,
+        dropout=0.1
+    )
+    layer.eval()
+    memory=torch.randn(1,7,64)
+    src_mask=torch.ones(1,1,1,7,dtype=torch.bool)
+    L_tgt=6
+    tgt_mask=torch.tril(torch.ones(L_tgt,L_tgt,dtype=torch.bool)).view(1,1,L_tgt,L_tgt)
+    #tgt_mask=torch.ones(1,1,L_tgt,L_tgt,dtype=torch.bool)
+    x1=torch.randn(1,6,64)
+    x2=torch.cat([x1[:,:3,:],torch.randn(1,3,64)],dim=1)
+    out1=layer(x1,memory,src_mask,tgt_mask)
+    out2=layer(x2,memory,src_mask,tgt_mask)
+    assert torch.allclose(out1[:,:3],out2[:,:3],atol=1e-5)
+    assert not torch.allclose(out1[:,3:],out2[:,3:],atol=1e-5)

@@ -53,4 +53,22 @@ class EncoderLayer(nn.Module):
         x=x+self.dropout(self.ffn(self.ln2(x)))
         return x
 
+class DecoderLayer(nn.Module):
+    def __init__(self, d_model, n_heads, d_ff, dropout):
+        super().__init__()
+        self.self_attn=MultiHeadAttention(d_model,n_heads,dropout)
+        self.dropout=nn.Dropout(dropout)
+        self.cross_attn=MultiHeadAttention(d_model,n_heads,dropout)
+        self.ln1=nn.LayerNorm(d_model)
+        self.ln2=nn.LayerNorm(d_model)
+        self.ln3=nn.LayerNorm(d_model)
+        self.ffn=FeedForward(d_model,d_ff,dropout)
+    def forward(self, x,memory,src_mask,tgt_mask):
+        # x: target-side input (B, L_tgt, d_model), memory: encoder output (B, L_src, d_model)
+        h=self.ln1(x)            
+        x=x+self.dropout(self.self_attn(h,h,tgt_mask))
+        x=x+self.dropout(self.cross_attn(self.ln2(x),memory,src_mask))
+        x=x+self.dropout(self.ffn(self.ln3(x)))
+        return x
+
 
