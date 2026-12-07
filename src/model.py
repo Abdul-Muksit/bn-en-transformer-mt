@@ -83,3 +83,17 @@ def make_tgt_mask(tgt_in):
     causal_mask=torch.tril(torch.ones(L,L,dtype=torch.bool,device=tgt_in.device)).view(1,1,L,L)
     tgt_mask=causal_mask & tgt_padding
     return tgt_mask
+class TokenEmbedding(nn.Module):
+    def __init__(self,vocab_size,d_model,padding_idx=0):
+        super().__init__()
+        self.d_model=d_model
+        self.embedding=nn.Embedding(vocab_size,d_model,padding_idx=padding_idx)
+        # small init so that after * sqrt(d_model) each coordinate has std ~1
+        nn.init.normal_(self.embedding.weight,mean=0.0,std=d_model**-0.5)
+        # normal_ overwrote the PAD row, so zero it again at init
+        # (the tied output projection will still update it during training)
+        with torch.no_grad():
+            self.embedding.weight[padding_idx].zero_()
+    def forward(self,token_ids):
+        # (B, L) -> (B, L, d_model)
+        return self.embedding(token_ids)*math.sqrt(self.d_model)

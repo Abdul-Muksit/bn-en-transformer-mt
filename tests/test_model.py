@@ -2,7 +2,7 @@ import math
 
 import torch
 from src.dataset import BOS, PAD
-from src.model import FeedForward, PositionalEncoding, EncoderLayer, DecoderLayer, make_src_mask, make_tgt_mask
+from src.model import FeedForward, PositionalEncoding, EncoderLayer, DecoderLayer, TokenEmbedding, make_src_mask, make_tgt_mask
 def test_feedforward_keeps_shape():
     ffn = FeedForward(d_model=512, d_ff=2048, dropout=0.0)
     x = torch.randn(2, 5, 512)
@@ -116,3 +116,24 @@ def test_tgt_mask_has_no_empty_rows():
     mask = make_tgt_mask(tgt_in)
     assert mask.shape == (2, 1, 5, 5)
     assert mask.any(dim=-1).all()
+
+def test_token_embedding_shape():
+    emb = TokenEmbedding(vocab_size=100, d_model=64, padding_idx=PAD)
+    ids = torch.tensor([[5, 8, 3, PAD],
+                        [7, 2, 9, 4]])
+    assert emb(ids).shape == (2, 4, 64)
+
+
+def test_token_embedding_pad_row_is_zero_at_init():
+    emb = TokenEmbedding(vocab_size=100, d_model=64, padding_idx=PAD)
+    assert torch.all(emb.embedding.weight[PAD] == 0)
+    out = emb(torch.tensor([[5, PAD]]))
+    assert torch.all(out[0, 1] == 0)   # PAD position comes out as a zero vector
+
+
+def test_token_embedding_scaled_std_is_about_one():
+    torch.manual_seed(0)
+    emb = TokenEmbedding(vocab_size=1000, d_model=512, padding_idx=PAD)
+    ids = torch.arange(1, 1000).unsqueeze(0)   # every non-PAD id once
+    std = emb(ids).std().item()
+    assert 0.95 < std < 1.05
