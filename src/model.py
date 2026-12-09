@@ -97,3 +97,25 @@ class TokenEmbedding(nn.Module):
     def forward(self,token_ids):
         # (B, L) -> (B, L, d_model)
         return self.embedding(token_ids)*math.sqrt(self.d_model)
+class Encoder(nn.Module):
+    def __init__(self,n_layers,d_model,n_heads,d_ff,dropout):
+        super().__init__()
+        self.layers=nn.ModuleList([EncoderLayer(d_model,n_heads,d_ff,dropout) for _ in range(n_layers)])
+        self.norm=nn.LayerNorm(d_model)
+    def forward(self,x,src_mask):
+        for layer in self.layers:
+            x=layer(x,src_mask)
+        x=self.norm(x)
+        return x
+class Decoder(nn.Module):
+    def __init__(self,n_layers,d_model,n_heads,d_ff,dropout):
+        super().__init__()
+        self.layers=nn.ModuleList([DecoderLayer(d_model,n_heads,d_ff,dropout) for _ in range(n_layers)])
+        self.norm=nn.LayerNorm(d_model)
+    def forward(self,x,memory,src_mask,tgt_mask):
+        for layer in self.layers:
+            x=layer(x,memory,src_mask,tgt_mask)
+        x=self.norm(x)
+        return x
+
+        

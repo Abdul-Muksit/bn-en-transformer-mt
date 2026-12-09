@@ -2,7 +2,7 @@ import math
 
 import torch
 from src.dataset import BOS, PAD
-from src.model import FeedForward, PositionalEncoding, EncoderLayer, DecoderLayer, TokenEmbedding, make_src_mask, make_tgt_mask
+from src.model import Decoder, Encoder, FeedForward, PositionalEncoding, EncoderLayer, DecoderLayer, TokenEmbedding, make_src_mask, make_tgt_mask
 def test_feedforward_keeps_shape():
     ffn = FeedForward(d_model=512, d_ff=2048, dropout=0.0)
     x = torch.randn(2, 5, 512)
@@ -137,3 +137,97 @@ def test_token_embedding_scaled_std_is_about_one():
     ids = torch.arange(1, 1000).unsqueeze(0)   # every non-PAD id once
     std = emb(ids).std().item()
     assert 0.95 < std < 1.05
+def test_decoder_keeps_shape():
+    dec = Decoder(n_layers=2, d_model=64, n_heads=4, d_ff=128, dropout=0.0)
+    x = torch.randn(2, 5, 64)        # L_tgt = 5
+    memory = torch.randn(2, 7, 64)   # L_src = 7
+    src_mask = torch.ones(2, 1, 1, 7, dtype=torch.bool)
+    tgt_mask = torch.tril(torch.ones(5, 5, dtype=torch.bool)).view(1, 1, 5, 5)
+    assert dec(x, memory, src_mask, tgt_mask).shape == (2, 5, 64)
+
+
+def test_decoder_param_count():
+    dec = Decoder(n_layers=6, d_model=512, n_heads=8, d_ff=2048, dropout=0.1)
+    # 6 x 4,204,032 (DecoderLayer) + 1,024 (final LayerNorm)
+    assert sum(p.numel() for p in dec.parameters()) == 25_225_216
+
+
+def test_decoder_is_causal():
+    torch.manual_seed(0)
+    dec = Decoder(n_layers=2, d_model=64, n_heads=4, d_ff=128, dropout=0.1)
+    dec.eval()
+    memory = torch.randn(1, 7, 64)
+    src_mask = torch.ones(1, 1, 1, 7, dtype=torch.bool)
+    tgt_mask = make_tgt_mask(torch.tensor([[BOS, 5, 6, 7, 8, 9]]))   # no PAD -> pure causal
+    x1 = torch.randn(1, 6, 64)
+    x2 = torch.cat([x1[:, :3], torch.randn(1, 3, 64)], dim=1)       # same past, different future
+    out1 = dec(x1, memory, src_mask, tgt_mask)
+    out2 = dec(x2, memory, src_mask, tgt_mask)
+    assert torch.allclose(out1[:, :3], out2[:, :3], atol=1e-5)
+    assert not torch.allclose(out1[:, 3:], out2[:, 3:], atol=1e-5)
+def test_encoder_keeps_shape():
+    enc = Encoder(n_layers=2, d_model=64, n_heads=4, d_ff=128, dropout=0.0)
+    x = torch.randn(2, 7, 64)
+    src_mask = torch.ones(2, 1, 1, 7, dtype=torch.bool)
+    assert enc(x, src_mask).shape == (2, 7, 64)
+
+
+def test_encoder_param_count():
+    enc = Encoder(n_layers=6, d_model=512, n_heads=8, d_ff=2048, dropout=0.1)
+    # 6 x 3,152,384 (EncoderLayer) + 1,024 (final LayerNorm)
+    assert sum(p.numel() for p in enc.parameters()) == 18_915_328
+
+
+def test_encoder_ignores_padding():
+    torch.manual_seed(0)
+    enc = Encoder(n_layers=2, d_model=64, n_heads=4, d_ff=128, dropout=0.1)
+    enc.eval()
+    src_short = torch.tensor([[5, 8, 3, 4, 6]])
+    src_long = torch.tensor([[5, 8, 3, 4, 6, PAD, PAD]])
+    x_short = torch.randn(1, 5, 64)
+    x_long = torch.cat([x_short, torch.randn(1, 2, 64)], dim=1)   # 2 random "padding" vectors
+    out_short = enc(x_short, make_src_mask(src_short))
+    out_long = enc(x_long, make_src_mask(src_long))
+    assert torch.allclose(out_long[:, :5], out_short, atol=1e-5)
+
+def test_encoder_final_norm_applied():
+    torch.manual_seed(0)
+    enc = Encoder(n_layers=2, d_model=64, n_heads=4, d_ff=128, dropout=0.1)
+    enc.eval()
+    x = torch.randn(2, 6, 64) * 50 + 7   # large scale and offset on purpose
+    src_mask = torch.ones(2, 1, 1, 6, dtype=torch.bool)
+    out = enc(x, src_mask)
+    assert out.mean(-1).abs().max() < 1e-4
+    assert (out.std(-1, unbiased=False) - 1).abs().max() < 1e-2
+
+
+def test_decoder_final_norm_applied():
+    torch.manual_seed(0)
+    dec = Decoder(n_layers=2, d_model=64, n_heads=4, d_ff=128, dropout=0.1)
+    dec.eval()
+    x = torch.randn(2, 6, 64) * 50 + 7
+    memory = torch.randn(2, 4, 64)
+    src_mask = torch.ones(2, 1, 1, 4, dtype=torch.bool)
+    tgt_mask = make_tgt_mask(torch.tensor([[BOS, 5, 6, 7, 8, 9]] * 2))
+    out = dec(x, memory, src_mask, tgt_mask)
+    assert out.mean(-1).abs().max() < 1e-4
+    assert (out.std(-1, unbiased=False) - 1).abs().max() < 1e-2
+
+
+def test_decoder_cross_attention_ignores_padded_memory():
+    torch.manual_seed(0)
+    dec = Decoder(n_layers=2, d_model=64, n_heads=4, d_ff=128, dropout=0.1)
+    dec.eval()
+    src_mask = make_src_mask(torch.tensor([[5, 6, 7, PAD, PAD]]))
+    tgt_mask = make_tgt_mask(torch.tensor([[BOS, 5, 6, 7]]))
+    x = torch.randn(1, 4, 64)
+    memory = torch.randn(1, 5, 64)
+    memory_pad_changed = memory.clone()
+    memory_pad_changed[:, 3:] = torch.randn(1, 2, 64) * 5    # only PAD positions
+    memory_real_changed = memory.clone()
+    memory_real_changed[:, :3] = torch.randn(1, 3, 64)       # real positions
+    base = dec(x, memory, src_mask, tgt_mask)
+    out_pad = dec(x, memory_pad_changed, src_mask, tgt_mask)
+    out_real = dec(x, memory_real_changed, src_mask, tgt_mask)
+    assert torch.allclose(base, out_pad, atol=1e-5)        # PAD memory is ignored
+    assert not torch.allclose(base, out_real, atol=1e-5)   # real memory is used
