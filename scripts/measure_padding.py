@@ -17,26 +17,19 @@ from src.sampler import TokenBudgetBatchSampler
 MAX_LEN = 192
 TOKEN_BUDGET = 2048
 SEED = 42
-
 train_v2s, src_lengths_v2s, tgt_lengths_v2s = load_subset("v2s", MAX_LEN)
 
-# ---- Cell 43 ----
 single_costs = (
     src_lengths_v2s + tgt_lengths_v2s + 2
 )
-
 print("Maximum single-sample cost:", single_costs.max())
 print("Samples exceeding budget:", (single_costs > TOKEN_BUDGET).sum())
-
-# ---- Cell 49 (first half) ----
 actual_tokens = np.sum(
     src_lengths_v2s + tgt_lengths_v2s + 2
 )
 
 for BUCKET_SIZE in [2048, 20_000, 100_000]:
-
     print(f"\n{'=' * 60}\nBUCKET_SIZE = {BUCKET_SIZE}")
-
     sampler = TokenBudgetBatchSampler(
         src_lengths=src_lengths_v2s,
         tgt_lengths=tgt_lengths_v2s,
@@ -49,7 +42,6 @@ for BUCKET_SIZE in [2048, 20_000, 100_000]:
     batches = list(sampler)
     print("Build time (seconds):", round(time.time() - start, 1))
 
-    # ---- Cell 46 ----
     batch_costs = []
 
     for batch in batches:
@@ -67,7 +59,6 @@ for BUCKET_SIZE in [2048, 20_000, 100_000]:
 
     assert max(batch_costs) <= TOKEN_BUDGET
 
-    # ---- Cell 47 ----
     flat_indices = [
         idx
         for batch in batches
@@ -93,7 +84,6 @@ for BUCKET_SIZE in [2048, 20_000, 100_000]:
     )
     assert list(sampler_again) == batches
 
-    # ---- Cell 49 (second half) ----
     padded_tokens = sum(batch_costs)
 
     padding_ratio = 1 - actual_tokens / padded_tokens
@@ -101,8 +91,6 @@ for BUCKET_SIZE in [2048, 20_000, 100_000]:
     print("Actual tokens:", actual_tokens)
     print("Padded tokens:", padded_tokens)
     print("Padding percentage:", padding_ratio * 100)
-
-    # ---- Cells 41 (chunks) and 52-53: same chunks, but WITHOUT sorting ----
     rng = np.random.default_rng(SEED)
     indices = rng.permutation(len(train_v2s))
     chunks = [indices[i:i + BUCKET_SIZE] for i in range(0, len(indices), BUCKET_SIZE)]
