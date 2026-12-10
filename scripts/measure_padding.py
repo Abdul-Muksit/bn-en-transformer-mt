@@ -1,6 +1,4 @@
 """
-measure_padding.py   (notebook cells 43-47, 49-53, using the final sampler class)
-
 Runs TokenBudgetBatchSampler on the real v2-S lengths for several bucket sizes.
 Run from the repo root:  python scripts/measure_padding.py
 """
