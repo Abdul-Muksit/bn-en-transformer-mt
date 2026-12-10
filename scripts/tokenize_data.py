@@ -1,5 +1,5 @@
 """
-tokenize_data.py   (notebook cell 5)
+tokenize_data.py
 
 Adds src_ids / trgt_ids to every split of BanglaNMT_final. BOS/EOS are NOT added here.
 Run from the repo root:  python scripts/tokenize_data.py
