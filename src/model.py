@@ -117,5 +117,27 @@ class Decoder(nn.Module):
             x=layer(x,memory,src_mask,tgt_mask)
         x=self.norm(x)
         return x
-
-        
+class Transformer(nn.Module):
+    def __init__(self,vocab_size,d_model,n_layers,n_heads,d_ff,dropout,max_len=512):
+        super().__init__()
+        self.embed=TokenEmbedding(vocab_size,d_model,padding_idx=PAD)   # shared by source and target
+        self.pe=PositionalEncoding(d_model,max_len)
+        self.dropout=nn.Dropout(dropout)                                # the only dropout on embedding + PE
+        self.encoder=Encoder(n_layers=n_layers,d_model=d_model,n_heads=n_heads,d_ff=d_ff,dropout=dropout)
+        self.decoder=Decoder(n_layers=n_layers,d_model=d_model,n_heads=n_heads,d_ff=d_ff,dropout=dropout)
+        self.out_proj=nn.Linear(d_model,vocab_size,bias=False)
+        self.out_proj.weight=self.embed.embedding.weight                # weight tying (same Parameter object)
+    def embed_tokens(self,ids):
+        # (B, L) -> (B, L, d_model): scaled embedding + positional encoding, then dropout once
+        return self.dropout(self.pe(self.embed(ids)))
+    def encode(self,src):
+        src_mask=make_src_mask(src)
+        memory=self.encoder(self.embed_tokens(src),src_mask)
+        return memory,src_mask
+    def decode(self,tgt_in,memory,src_mask):
+        tgt_mask=make_tgt_mask(tgt_in)
+        h=self.decoder(self.embed_tokens(tgt_in),memory,src_mask=src_mask,tgt_mask=tgt_mask)
+        return self.out_proj(h)                                         # (B, L_tgt, vocab)
+    def forward(self,src,tgt_in):
+        memory,src_mask=self.encode(src)
+        return self.decode(tgt_in,memory,src_mask)

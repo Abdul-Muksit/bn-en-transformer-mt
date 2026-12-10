@@ -2,7 +2,7 @@ import math
 
 import torch
 from src.dataset import BOS, PAD
-from src.model import Decoder, Encoder, FeedForward, PositionalEncoding, EncoderLayer, DecoderLayer, TokenEmbedding, make_src_mask, make_tgt_mask
+from src.model import Decoder, Encoder, FeedForward, PositionalEncoding, EncoderLayer, DecoderLayer, TokenEmbedding, Transformer, make_src_mask, make_tgt_mask
 def test_feedforward_keeps_shape():
     ffn = FeedForward(d_model=512, d_ff=2048, dropout=0.0)
     x = torch.randn(2, 5, 512)
@@ -231,3 +231,102 @@ def test_decoder_cross_attention_ignores_padded_memory():
     out_real = dec(x, memory_real_changed, src_mask, tgt_mask)
     assert torch.allclose(base, out_pad, atol=1e-5)        # PAD memory is ignored
     assert not torch.allclose(base, out_real, atol=1e-5)   # real memory is used
+# ---------- Transformer tests ----------
+def build_transformer(dropout=0.1):
+    torch.manual_seed(0)
+    return Transformer(vocab_size=100, d_model=32, n_layers=2, n_heads=4, d_ff=64, dropout=dropout).eval()
+
+
+def test_transformer_output_shape():
+    model = build_transformer()
+    src = torch.tensor([[5, 6, 7, 8, 9, 10, 11], [5, 6, 7, PAD, PAD, PAD, PAD]])
+    tgt_in = torch.tensor([[BOS, 5, 6, 7, 8], [BOS, 5, PAD, PAD, PAD]])
+    with torch.no_grad():
+        logits = model(src, tgt_in)
+    assert logits.shape == (2, 5, 100)   # (B, L_tgt, vocab), L_tgt != L_src
+
+
+def test_transformer_weight_tying():
+    model = build_transformer()
+    assert model.out_proj.weight is model.embed.embedding.weight
+    # tied: the shared table is counted once in parameters()
+    n_params = sum(p.numel() for p in model.parameters())
+    n_unique = len({p.data_ptr() for p in model.parameters()})
+    assert n_params == sum(p.numel() for p in {id(p): p for p in model.parameters()}.values())
+    assert n_unique == len(list(model.parameters()))
+
+
+def test_transformer_tie_survives_gradient_update():
+    # a gradient step must change the one shared tensor, and both names must see it
+    model = build_transformer(dropout=0.0)
+    model.train()
+    src = torch.tensor([[5, 6, 7]])
+    tgt_in = torch.tensor([[BOS, 5, 6]])
+    tgt_out = torch.tensor([[5, 6, 7]])
+    before = model.embed.embedding.weight.detach().clone()
+    loss = torch.nn.functional.cross_entropy(model(src, tgt_in).view(-1, 100), tgt_out.view(-1))
+    loss.backward()
+    with torch.no_grad():
+        for p in model.parameters():
+            p -= 0.1 * p.grad
+    assert not torch.equal(before, model.embed.embedding.weight)
+    assert torch.equal(model.out_proj.weight, model.embed.embedding.weight)
+
+
+def test_transformer_source_padding_invariance():
+    model = build_transformer()
+    src_short = torch.tensor([[5, 6, 7, 8]])
+    src_pad = torch.tensor([[5, 6, 7, 8, PAD, PAD, PAD]])
+    tgt_in = torch.tensor([[BOS, 5, 6, 7]])
+    with torch.no_grad():
+        out_short = model(src_short, tgt_in)
+        out_pad = model(src_pad, tgt_in)
+    assert torch.allclose(out_short, out_pad, atol=1e-5)
+
+
+def test_transformer_target_causality():
+    model = build_transformer()
+    src = torch.tensor([[5, 6, 7, 8]])
+    tgt_a = torch.tensor([[BOS, 5, 6, 7, 8, 9]])
+    tgt_b = torch.tensor([[BOS, 5, 6, 20, 21, 22]])   # same first 3 tokens, different future
+    with torch.no_grad():
+        out_a = model(src, tgt_a)
+        out_b = model(src, tgt_b)
+    assert torch.allclose(out_a[:, :3], out_b[:, :3], atol=1e-5)
+    assert not torch.allclose(out_a[:, 3:], out_b[:, 3:], atol=1e-5)
+
+
+def test_transformer_encode_decode_equals_forward():
+    model = build_transformer()
+    src = torch.tensor([[5, 6, 7, 8, PAD]])
+    tgt_in = torch.tensor([[BOS, 5, 6]])
+    with torch.no_grad():
+        full = model(src, tgt_in)
+        memory, src_mask = model.encode(src)
+        split = model.decode(tgt_in, memory, src_mask)
+    assert torch.allclose(full, split, atol=1e-6)
+
+
+def test_transformer_incremental_decode_matches_full():
+    # beam search will call decode on growing prefixes; each prefix must agree with the full pass
+    model = build_transformer()
+    src = torch.tensor([[5, 6, 7, 8]])
+    tgt_in = torch.tensor([[BOS, 5, 6, 7, 8]])
+    with torch.no_grad():
+        memory, src_mask = model.encode(src)
+        full = model.decode(tgt_in, memory, src_mask)
+        for k in range(1, 6):
+            prefix = model.decode(tgt_in[:, :k], memory, src_mask)
+            assert torch.allclose(prefix[:, -1], full[:, k - 1], atol=1e-5)
+
+
+def test_transformer_dropout_active_in_train_mode_only():
+    model = build_transformer(dropout=0.5)
+    src = torch.tensor([[5, 6, 7, 8]])
+    tgt_in = torch.tensor([[BOS, 5, 6]])
+    with torch.no_grad():
+        e1, e2 = model(src, tgt_in), model(src, tgt_in)
+        model.train()
+        t1, t2 = model(src, tgt_in), model(src, tgt_in)
+    assert torch.equal(e1, e2)          # eval: deterministic
+    assert not torch.equal(t1, t2)      # train: random masks differ
