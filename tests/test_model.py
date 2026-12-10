@@ -248,12 +248,14 @@ def test_transformer_output_shape():
 
 def test_transformer_weight_tying():
     model = build_transformer()
-    assert model.out_proj.weight is model.embed.embedding.weight
-    # tied: the shared table is counted once in parameters()
-    n_params = sum(p.numel() for p in model.parameters())
-    n_unique = len({p.data_ptr() for p in model.parameters()})
-    assert n_params == sum(p.numel() for p in {id(p): p for p in model.parameters()}.values())
-    assert n_unique == len(list(model.parameters()))
+
+    # Both layers must reference the exact same Parameter.
+    shared_weight = model.embed.embedding.weight
+    assert model.out_proj.weight is shared_weight
+
+    # The shared Parameter should appear only once.
+    params = list(model.parameters())
+    assert sum(p is shared_weight for p in params) == 1
 
 
 def test_transformer_tie_survives_gradient_update():
